@@ -95,12 +95,17 @@ def _export_tree(
         leaf_value_raw = tree_accessor.get_field("leaf_vector").astype("float64")
         leaf_vec_begin = tree_accessor.get_field("leaf_vector_begin")
         leaf_vec_end = tree_accessor.get_field("leaf_vector_end")
-        for node_id in range(n_nodes):
-            if leaf_vec_begin[node_id] != leaf_vec_end[node_id]:
-                # This node is a leaf node and outputs a vector
-                leaf_value[node_id, :, :] = leaf_value_raw[
-                    leaf_vec_begin[node_id] : leaf_vec_end[node_id]
-                ].reshape((n_targets, n_classes[0]))
+
+        # Optimization: Only iterate over leaf nodes instead of all nodes
+        # Leaf nodes are those where leaf_vec_begin != leaf_vec_end
+        is_leaf = leaf_vec_begin != leaf_vec_end
+        leaf_node_ids = np.nonzero(is_leaf)[0]
+
+        for node_id in leaf_node_ids:
+            # This node is a leaf node and outputs a vector
+            leaf_value[node_id, :, :] = leaf_value_raw[
+                leaf_vec_begin[node_id] : leaf_vec_end[node_id]
+            ].reshape((n_targets, n_classes[0]))
 
     state = {
         "max_depth": tree_depths[tree_id],

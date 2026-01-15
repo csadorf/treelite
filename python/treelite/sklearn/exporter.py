@@ -96,16 +96,28 @@ def _export_tree(
         leaf_vec_begin = tree_accessor.get_field("leaf_vector_begin")
         leaf_vec_end = tree_accessor.get_field("leaf_vector_end")
 
-        # Optimization: Only iterate over leaf nodes instead of all nodes
+        # Optimization: Batch extract all leaf values using vectorized indexing
         # Leaf nodes are those where leaf_vec_begin != leaf_vec_end
         is_leaf = leaf_vec_begin != leaf_vec_end
         leaf_node_ids = np.nonzero(is_leaf)[0]
 
-        for node_id in leaf_node_ids:
-            # This node is a leaf node and outputs a vector
-            leaf_value[node_id, :, :] = leaf_value_raw[
-                leaf_vec_begin[node_id] : leaf_vec_end[node_id]
-            ].reshape((n_targets, n_classes[0]))
+        if len(leaf_node_ids) > 0:
+            # All leaf vectors have the same size (n_targets * n_classes[0])
+            leaf_vec_size = n_targets * n_classes[0]
+
+            # Get begin indices for all leaf nodes at once
+            leaf_begins = leaf_vec_begin[leaf_node_ids]
+
+            # Build index array to gather all leaf values in one operation
+            # For each leaf at position i, gather elements [begin_i, begin_i+1, ..., begin_i+size-1]
+            offsets = np.arange(leaf_vec_size, dtype=leaf_begins.dtype)
+            all_indices = leaf_begins[:, np.newaxis] + offsets  # Shape: (n_leaves, leaf_vec_size)
+
+            # Gather all leaf values at once and reshape
+            gathered = leaf_value_raw[all_indices.ravel()].reshape(-1, n_targets, n_classes[0])
+
+            # Assign all leaf values to their correct positions in one operation
+            leaf_value[leaf_node_ids] = gathered
 
     state = {
         "max_depth": tree_depths[tree_id],
